@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
-import { ArrowRight, Sparkles } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ArrowRight, BarChart3, ShieldCheck, Shield } from "lucide-react";
+import { Link } from "react-router-dom";
 
 export default function Hero() {
   const [stats, setStats] = useState({
@@ -9,7 +9,7 @@ export default function Hero() {
     liveAuctions: 142,
     todaysInspections: 24,
     verifiedSellers: 124,
-    avgConfidence: "94.8%",
+    avgConfidence: "98.4%",
     avgSellingPrice: 650000,
   });
 
@@ -21,82 +21,132 @@ export default function Hero() {
           setStats((prev) => ({ ...prev, ...res.data }));
         }
       })
-      .catch(() => {/* graceful fallback */});
+      .catch(() => {
+        /* graceful fallback */
+      });
   }, []);
 
   return (
-    <div className="relative overflow-hidden bg-gradient-to-b from-slate-900 via-indigo-950/40 to-slate-900 py-20 px-4 sm:px-6 lg:px-8">
-      <div className="relative max-w-7xl mx-auto text-center">
-        <div className="inline-flex items-center space-x-2 bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 px-4 py-2 rounded-full text-sm font-medium mb-8">
-          <Sparkles className="w-4 h-4" />
-          <span>Powered by Deep Learning & YOLOv8 Computer Vision • {stats.liveAuctions} Active Listings</span>
+    <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      {/* Left Column (7 cols) */}
+      <div className="lg:col-span-7 flex flex-col items-start gap-6">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-card-surface border border-outline-variant">
+          <span className="w-2 h-2 rounded-full bg-cyan" aria-hidden="true" />
+          <span className="font-mono text-xs font-medium text-cyan tabular-nums">
+            {stats.liveAuctions} Live Bank Auctions • YOLOv8 &amp; XGBoost v2.4
+          </span>
         </div>
 
-        <h1 className="text-4xl sm:text-6xl font-extrabold text-white tracking-tight mb-6">
-          AI-Powered Vehicle Auctions & <br />
-          <span className="bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-            Precision Valuation Platform
-          </span>
+        <h1 className="font-headline text-4xl sm:text-5xl lg:text-[52px] lg:leading-[58px] font-extrabold tracking-tight text-on-surface">
+          Precision Vehicle Auctions Powered by Computer Vision
         </h1>
 
-        <p className="max-w-2xl mx-auto text-lg sm:text-xl text-gray-300 mb-10">
-          Transparent auto auctions with instant YOLOv8 damage detection, 
-          XGBoost resale valuation, and real-time live bidding.
+        <p className="text-base sm:text-lg text-on-surface-variant max-w-2xl leading-relaxed">
+          Institutional-grade repossessed vehicle auctions across India. Every listing is
+          scanned by YOLOv8 for panel-level damage and priced with hybrid XGBoost market
+          telemetry in ₹ INR.
         </p>
 
-        <Link
-          to="/auctions"
-          id="explore-vehicles-btn"
-          className="group inline-flex items-center space-x-2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-8 py-4 rounded-full font-semibold hover:shadow-xl hover:shadow-indigo-500/50 transition-all duration-300 hover:scale-105"
-        >
-          <span>Explore Vehicles</span>
-          <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link
+            to="/auctions"
+            id="explore-vehicles-btn"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-md bg-gradient-to-r from-primary to-secondary text-on-primary font-semibold text-sm hover:opacity-95 transition-opacity duration-state-change shadow-[0_0_24px_rgba(99,102,241,0.35)]"
+          >
+            <span>Browse Live Auctions</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
 
-        {/* Premium AI Platform Features Grid (Replaces duplicate stats) */}
-        <div className="mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 max-w-6xl mx-auto text-left">
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-6 shadow-xl hover:border-indigo-500/50 transition-all duration-300">
-            <div className="w-12 h-12 bg-indigo-500/20 rounded-xl flex items-center justify-center text-indigo-400 mb-4 font-bold text-xl">
-              🔍
-            </div>
-            <h3 className="text-lg font-bold text-white mb-2">AI Damage Detection</h3>
-            <p className="text-xs text-gray-300 leading-relaxed">
-              YOLOv8 Deep Learning engine automatically scans vehicle images to detect dents, scratches, glass cracks, and panel misalignment.
-            </p>
-          </div>
+          <Link
+            to="/add-vehicle"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-md bg-card-surface border border-outline text-on-surface hover:bg-surface-container-high transition-colors duration-state-change font-semibold text-sm"
+          >
+            <BarChart3 className="w-4 h-4 text-electric-indigo" />
+            <span>Run Instant AI Valuation</span>
+          </Link>
+        </div>
 
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-6 shadow-xl hover:border-purple-500/50 transition-all duration-300">
-            <div className="w-12 h-12 bg-purple-500/20 rounded-xl flex items-center justify-center text-purple-400 mb-4 font-bold text-xl">
-              ⚡
-            </div>
-            <h3 className="text-lg font-bold text-white mb-2">Hybrid AI Valuation</h3>
-            <p className="text-xs text-gray-300 leading-relaxed">
-              XGBoost ML engine predicts accurate resale pricing by blending market parameters, vehicle age, mileage, and damage penalties.
-            </p>
+        {/* Institutional Trust Strip */}
+        <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-on-surface-variant text-xs font-semibold">
+          <div className="flex items-center gap-1.5 text-on-surface">
+            <ShieldCheck className="w-4 h-4 text-emerald" />
+            <span>Verified by 18+ Banks &amp; NBFCs</span>
           </div>
-
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-6 shadow-xl hover:border-emerald-500/50 transition-all duration-300">
-            <div className="w-12 h-12 bg-emerald-500/20 rounded-xl flex items-center justify-center text-emerald-400 mb-4 font-bold text-xl">
-              🛡️
-            </div>
-            <h3 className="text-lg font-bold text-white mb-2">Trusted Marketplace</h3>
-            <p className="text-xs text-gray-300 leading-relaxed">
-              Verified sellers, anti-fraud bidding safeguards, and 100% AI-inspected vehicle reports for confident bidding.
-            </p>
-          </div>
-
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-6 shadow-xl hover:border-cyan-500/50 transition-all duration-300">
-            <div className="w-12 h-12 bg-cyan-500/20 rounded-xl flex items-center justify-center text-cyan-400 mb-4 font-bold text-xl">
-              📡
-            </div>
-            <h3 className="text-lg font-bold text-white mb-2">Real-Time Auctions</h3>
-            <p className="text-xs text-gray-300 leading-relaxed">
-              Socket.IO powered live auction room with auto-extension timer anti-sniping and instant bid updates.
-            </p>
-          </div>
+          <span className="text-outline hidden sm:inline">•</span>
+          <span>HDFC Auto</span>
+          <span>ICICI Bank</span>
+          <span>Kotak Mahindra Prime</span>
+          <span>Bajaj Finserv</span>
         </div>
       </div>
-    </div>
+
+      {/* Right Column: Floating Hero Preview Card (5 cols) */}
+      <div className="lg:col-span-5">
+        <article className="rounded-2xl bg-card-surface border border-outline-variant p-5 flex flex-col gap-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-rose animate-pulse" aria-hidden="true" />
+              <span className="font-mono text-xs font-medium text-on-surface tabular-nums">
+                LIVE • 02h 14m 38s
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald/15 text-emerald border border-emerald/30 text-[11px] font-semibold">
+              <Shield className="w-3 h-3" />
+              94% Deal Score
+            </span>
+          </div>
+
+          {/* Car Image with YOLOv8 Bounding Box Overlay */}
+          <div className="relative rounded-lg overflow-hidden border border-outline-variant aspect-video bg-elevated-surface">
+            <img
+              src="https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=1000&q=80"
+              alt="2022 Hyundai Creta SX(O) with YOLOv8 damage overlay"
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute bottom-6 left-5 w-40 h-16 border-2 border-amber rounded bg-amber/10">
+              <div className="-mt-6 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-elevated-surface/95 border border-amber text-amber whitespace-nowrap">
+                <span className="font-mono text-[11px] font-medium tabular-nums">
+                  Front Bumper: Minor Scuff -₹4,200
+                </span>
+              </div>
+            </div>
+            <div className="absolute top-3 right-3 px-2.5 py-1 rounded bg-elevated-surface/90 border border-cyan/40 text-cyan">
+              <span className="font-mono text-[11px] font-medium">YOLOv8x • 96.4% Conf</span>
+            </div>
+          </div>
+
+          {/* Valuation Summary Row */}
+          <div className="grid grid-cols-2 gap-3 rounded-lg bg-elevated-surface border border-outline-variant p-3.5">
+            <div>
+              <span className="text-[11px] font-semibold text-on-surface-variant block">
+                Current Highest Bid
+              </span>
+              <span className="font-mono text-xl sm:text-2xl font-bold text-on-surface tabular-nums">
+                ₹11,40,000
+              </span>
+            </div>
+            <div className="text-right">
+              <span className="text-[11px] font-semibold text-on-surface-variant block">
+                XGBoost Fair Value
+              </span>
+              <span className="font-mono text-xl sm:text-2xl font-bold text-emerald tabular-nums">
+                ₹12,65,000
+              </span>
+            </div>
+          </div>
+
+          {/* AI Fair Value Gauge Bar */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-on-surface-variant">AI Fair Value Gauge</span>
+              <span className="text-emerald">10% Below Market</span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-elevated-surface overflow-hidden flex">
+              <div className="w-3/4 bg-gradient-to-r from-emerald to-cyan rounded-full" />
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
   );
 }
-

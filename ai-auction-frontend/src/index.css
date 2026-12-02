@@ -1,28 +1,29 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* ── CSS Variables (set dynamically by ThemeContext) ── */
+/* ── CSS Variables (Stitch Obsidian Design System + ThemeContext) ── */
 :root {
-  --bg-primary:    #020617;
-  --bg-secondary:  #0f172a;
-  --bg-card:       #1e293b;
-  --bg-card-hover: #253347;
-  --border-color:  #1e293b;
-  --text-primary:  #f8fafc;
-  --text-secondary:#94a3b8;
-  --text-muted:    #475569;
-  --sidebar-bg:    #0f172a;
-  --header-bg:     rgba(15, 23, 42, 0.85);
+  --bg-primary:    #030712;
+  --bg-secondary:  #0B1120;
+  --bg-card:       #111827;
+  --bg-card-hover: #1E293B;
+  --border-color:  #1F2937;
+  --border-strong: #334155;
+  --text-primary:  #F9FAFB;
+  --text-secondary:#94A3B8;
+  --text-muted:    #64748B;
+  --sidebar-bg:    #0B1120;
+  --header-bg:     rgba(11, 17, 32, 0.85);
 
   /* Extra semantic variables used in light fixes */
-  --input-bg:       #1e293b;
+  --input-bg:       #0B1120;
   --input-border:   #334155;
-  --tag-bg:         rgba(30,41,59,0.6);
-  --skeleton-bg:    #1e293b;
-  --overlay-bg:     rgba(2,6,23,0.8);
+  --tag-bg:         rgba(17,24,39,0.7);
+  --skeleton-bg:    #111827;
+  --overlay-bg:     rgba(3,7,18,0.85);
 }
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -550,4 +551,20 @@ main::-webkit-scrollbar { width: 5px; }
 main::-webkit-scrollbar-track { background: transparent; }
 main::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 9999px; }
 main::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.6); }
+
+/* ── Stitch Semantic Token Overrides for Light Mode ── */
+html.light .bg-obsidian { background-color: #f8fafc !important; }
+html.light .bg-elevated-surface,
+html.light .bg-elevated-surface\/85,
+html.light .bg-elevated-surface\/90,
+html.light .bg-elevated-surface\/95 { background-color: rgba(241, 245, 249, 0.94) !important; }
+html.light .bg-card-surface,
+html.light .bg-card-surface\/80 { background-color: #ffffff !important; }
+html.light .bg-surface-container-high { background-color: #e2e8f0 !important; }
+html.light .text-on-surface { color: #0f172a !important; }
+html.light .text-on-surface-variant { color: #475569 !important; }
+html.light .border-outline-variant { border-color: #e2e8f0 !important; }
+html.light .border-outline { border-color: #cbd5e1 !important; }
+html.light .placeholder-on-surface-variant::placeholder { color: #94a3b8 !important; }
+
 

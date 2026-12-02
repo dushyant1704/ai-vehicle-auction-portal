@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import VehicleCard from "../components/VehicleCard";
 import Filters from "../components/Filters";
 import { SkeletonCard, NoVehicles } from "../components/Loader";
 import { RefreshCcw, AlertTriangle } from "lucide-react";
+import { getSmartMarketPrice } from "../utils/priceEstimator";
 
 interface Vehicle {
   _id: string;
@@ -18,10 +19,11 @@ interface Vehicle {
   fuel: string;
   transmission: string;
   vehicle_age: number;
+  location?: string;
   images?: { url: string }[];
+  marketPrice?: number;
 }
 
-// 9. Custom Debounce Hook
 function useDebounce<T>(value: T, delay: number): T {
   const [debouncedValue, setDebouncedValue] = useState<T>(value);
   useEffect(() => {
@@ -52,6 +54,10 @@ function Auctions() {
   const [yearFilter, setYearFilter] = useState("");
   const [mileageFilter, setMileageFilter] = useState("");
   const [sortBy, setSortBy] = useState("latest");
+  const [fuelFilter, setFuelFilter] = useState("All");
+  const [goodDealOnly, setGoodDealOnly] = useState(false);
+  const [localQuery, setLocalQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   // Debounce API Triggers
   const debouncedSearch = useDebounce(rawSearchQuery, 300);
@@ -59,10 +65,8 @@ function Auctions() {
   const debouncedMileage = useDebounce(mileageFilter, 300);
   const debouncedSort = useDebounce(sortBy, 300);
 
-  // Refs for request cancellation
   const cancelTokenSource = useRef<AbortController | null>(null);
 
-  // 3. Robust Retry Wrapper using Fetch
   const fetchWithRetry = async (url: string, retries = 2): Promise<any> => {
     try {
       if (cancelTokenSource.current) {
@@ -81,16 +85,13 @@ function Auctions() {
 
       return { data: await response.json() };
     } catch (err: any) {
-      if (err.name === "AbortError") throw err; // Ignore manual cancels
+      if (err.name === "AbortError") throw err;
 
       if (retries > 0) {
-        console.warn(
-          `Connection failed. Retrying... (${retries} attempts left)`,
-        );
-        await new Promise((res) => setTimeout(res, 1000)); // 1s exponential wait
+        await new Promise((res) => setTimeout(res, 1000));
         return fetchWithRetry(url, retries - 1);
       }
-      throw err; // Out of retries
+      throw err;
     }
   };
 
@@ -104,7 +105,6 @@ function Auctions() {
           setIsFetchingMore(true);
         }
 
-        // Build Query Params map
         const params = new URLSearchParams({
           limit: "20",
           page: isLoadMore ? (page + 1).toString() : "1",
@@ -139,7 +139,7 @@ function Auctions() {
               ...v,
               images: Array.isArray(v.images)
                 ? v.images.map((img: any) =>
-                    typeof img === "string" ? { url: img } : img,
+                    typeof img === "string" ? { url: img } : img
                   )
                 : [],
             }))
@@ -149,7 +149,7 @@ function Auctions() {
           setVehicles((prev) => {
             const existingIds = new Set(prev.map((p) => p._id));
             const newUnique = formattedData.filter(
-              (d: any) => !existingIds.has(d._id),
+              (d: any) => !existingIds.has(d._id)
             );
             return [...prev, ...newUnique];
           });
@@ -160,28 +160,26 @@ function Auctions() {
         }
 
         setTotalVehicles(payloadTotal);
-        setHasMore(formattedData.length === 20); // If it returned 20, there are likely more
+        setHasMore(formattedData.length === 20);
         setError(null);
       } catch (err: any) {
-        if (err.name === "AbortError") return; // Don't error out on rapid typing cancellation
+        if (err.name === "AbortError") return;
 
-        // 7. Fallback error UI without destroying existing cached data.
         setError(
           err.code === "ECONNABORTED"
             ? "Connection timed out. The server took too long to respond."
-            : "Failed to load vehicles from the database.",
+            : "Failed to load vehicles from the database."
         );
       } finally {
         if (!isLoadMore) setLoading(false);
         setIsFetchingMore(false);
       }
     },
-    [debouncedSearch, debouncedYear, debouncedMileage, debouncedSort, page],
+    [debouncedSearch, debouncedYear, debouncedMileage, debouncedSort, page]
   );
 
-  // Initial & Filter change trigger
   useEffect(() => {
-    setPage(1); // Reset pagination on any filter shift
+    setPage(1);
     loadVehicles(false);
     return () => {
       if (cancelTokenSource.current) {
@@ -190,24 +188,38 @@ function Auctions() {
     };
   }, [debouncedSearch, debouncedYear, debouncedMileage, debouncedSort]);
 
-  // Improved Error UI Component
+  const displayedVehicles = useMemo(() => {
+    const q = localQuery.trim().toLowerCase();
+    return vehicles.filter((v) => {
+      if (q) {
+        const hay = `${v.brand} ${v.model} ${v.location || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (fuelFilter !== "All") {
+        if ((v.fuel || "").toLowerCase() !== fuelFilter.toLowerCase()) return false;
+      }
+      if (goodDealOnly) {
+        const mp = getSmartMarketPrice(v);
+        if (!mp || !v.price || v.price >= mp * 0.95) return false;
+      }
+      return true;
+    });
+  }, [vehicles, localQuery, fuelFilter, goodDealOnly]);
+
   const ErrorStateUI = () => (
-    <div
-      className="flex flex-col items-center justify-center py-16 rounded-3xl backdrop-blur-sm shadow-2xl mx-auto my-12 text-center max-w-2xl px-6"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid rgba(239,68,68,0.25)" }}
-    >
-      <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mb-6 border border-red-500/20 shadow-inner">
-        <AlertTriangle className="w-8 h-8 text-red-400" />
+    <div className="flex flex-col items-center justify-center py-16 rounded-2xl bg-card-surface border border-rose/30 shadow-2xl mx-auto my-12 text-center max-w-2xl px-6">
+      <div className="w-16 h-16 bg-rose/10 rounded-full flex items-center justify-center mb-6 border border-rose/25">
+        <AlertTriangle className="w-8 h-8 text-rose" />
       </div>
-      <h3 className="text-2xl font-bold tracking-tight mb-3" style={{ color: "var(--text-primary)" }}>
+      <h3 className="text-2xl font-bold tracking-tight mb-3 text-on-surface">
         Connection Interrupted
       </h3>
-      <p className="mb-8 max-w-md" style={{ color: "var(--text-secondary)" }}>
-        {error} We attempted to reconnect 3 times automatically but failed.
+      <p className="mb-8 max-w-md text-on-surface-variant">
+        {error} We attempted to reconnect automatically but failed.
       </p>
       <button
         onClick={() => loadVehicles(false)}
-        className="flex items-center gap-2 px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl transition-all shadow-lg shadow-indigo-600/20 border border-indigo-500 hover:-translate-y-0.5 active:translate-y-0"
+        className="flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-primary to-secondary text-on-primary font-semibold rounded-md transition-opacity hover:opacity-95"
       >
         <RefreshCcw className="w-5 h-5" /> Retry Connection
       </button>
@@ -215,86 +227,109 @@ function Auctions() {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 min-h-[calc(100vh-80px)]">
-      <div className="mb-8">
-        <h1 className="text-3xl font-extrabold mb-2 tracking-tight" style={{ color: "var(--text-primary)" }}>
-          Active Auctions
-        </h1>
-        <p style={{ color: "var(--text-secondary)" }}>
-          Discover and bid on premium verified vehicles.
-        </p>
-      </div>
-
-      <Filters
-        yearFilter={yearFilter}
-        mileageFilter={mileageFilter}
-        sortBy={sortBy}
-        onYearChange={setYearFilter}
-        onMileageChange={setMileageFilter}
-        onSortChange={setSortBy}
-      />
-
-      <div className="flex justify-between items-end mb-6 mt-8">
-        <h2 className="text-xl font-semibold" style={{ color: "var(--text-primary)" }}>
-          {debouncedSearch && <span>Search: "{debouncedSearch}" &bull; </span>}
-          Inventory Listed ({totalVehicles.toLocaleString("en-IN")})
-        </h2>
-      </div>
-
-      {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <SkeletonCard key={i} />
-          ))}
+    <div className="bg-obsidian min-h-[calc(100vh-68px)]">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 flex flex-col gap-8">
+        {/* Page Title + Live Count */}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-headline text-3xl sm:text-4xl font-extrabold tracking-tight text-on-surface">
+              Live Auctions Marketplace
+            </h1>
+            <p className="text-sm text-on-surface-variant mt-1">
+              {totalVehicles > 0
+                ? `${totalVehicles.toLocaleString("en-IN")} verified vehicles with YOLOv8 damage scans & XGBoost market pricing.`
+                : "Discover and bid on AI-verified repossessed vehicles."}
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-card-surface border border-outline-variant">
+            <span className="w-2 h-2 rounded-full bg-emerald animate-pulse" aria-hidden="true" />
+            <span className="font-mono text-xs font-medium text-on-surface tabular-nums">
+              WebSocket Feed Active
+            </span>
+          </div>
         </div>
-      ) : error && vehicles.length === 0 ? (
-        <ErrorStateUI />
-      ) : vehicles.length === 0 ? (
-        <NoVehicles />
-      ) : (
-        <>
-          {/* Main Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 mb-12">
-            {vehicles.map((vehicle) => (
-              <VehicleCard key={vehicle._id} vehicle={vehicle} />
+
+        <Filters
+          yearFilter={yearFilter}
+          mileageFilter={mileageFilter}
+          sortBy={sortBy}
+          fuelFilter={fuelFilter}
+          goodDealOnly={goodDealOnly}
+          localQuery={localQuery}
+          viewMode={viewMode}
+          onYearChange={setYearFilter}
+          onMileageChange={setMileageFilter}
+          onSortChange={setSortBy}
+          onFuelChange={setFuelFilter}
+          onGoodDealChange={setGoodDealOnly}
+          onLocalQueryChange={setLocalQuery}
+          onViewModeChange={setViewMode}
+        />
+
+        {debouncedSearch && (
+          <div className="flex items-center justify-between text-sm text-on-surface-variant">
+            <span>
+              Search results for <strong className="text-on-surface">"{debouncedSearch}"</strong> (
+              {displayedVehicles.length} shown)
+            </span>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <SkeletonCard key={i} />
             ))}
           </div>
+        ) : error && vehicles.length === 0 ? (
+          <ErrorStateUI />
+        ) : displayedVehicles.length === 0 ? (
+          <NoVehicles />
+        ) : (
+          <>
+            <section
+              className={
+                viewMode === "grid"
+                  ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch"
+                  : "flex flex-col gap-5"
+              }
+            >
+              {displayedVehicles.map((vehicle) => (
+                <VehicleCard key={vehicle._id} vehicle={vehicle} viewMode={viewMode} />
+              ))}
+            </section>
 
-          {/* Non-destructive Error Toast if an append-load fails */}
-          {error && vehicles.length > 0 && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400 p-4 rounded-xl mb-8 flex justify-between items-center">
-              <span>{error}</span>
-              <button
-                onClick={() => loadVehicles(true)}
-                className="px-4 py-2 bg-red-500/20 hover:bg-red-500/30 rounded-lg text-sm font-semibold transition-colors"
-              >
-                Retry Load More
-              </button>
-            </div>
-          )}
+            {error && vehicles.length > 0 && (
+              <div className="bg-rose/10 border border-rose/30 text-rose p-4 rounded-xl flex justify-between items-center">
+                <span>{error}</span>
+                <button
+                  onClick={() => loadVehicles(true)}
+                  className="px-4 py-2 bg-rose/20 hover:bg-rose/30 rounded-md text-sm font-semibold transition-colors"
+                >
+                  Retry Load More
+                </button>
+              </div>
+            )}
 
-          {/* Load More Button */}
-          {hasMore && !error && (
-            <div className="flex justify-center pb-12">
-              <button
-                onClick={() => loadVehicles(true)}
-                disabled={isFetchingMore}
-                className="px-8 py-3.5 font-semibold rounded-xl transition-all shadow-md flex items-center gap-2 group disabled:opacity-50"
-                style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border-color)", color: "var(--text-primary)" }}
-              >
-                {isFetchingMore ? (
-                  <RefreshCcw className="w-5 h-5 animate-spin" />
-                ) : (
-                  <span className="w-5 h-5 flex items-center justify-center font-bold text-lg leading-none">
-                    +
-                  </span>
-                )}
-                {isFetchingMore ? "Loading..." : "Load 20 More Cars"}
-              </button>
-            </div>
-          )}
-        </>
-      )}
+            {hasMore && !error && (
+              <div className="flex justify-center pb-8">
+                <button
+                  onClick={() => loadVehicles(true)}
+                  disabled={isFetchingMore}
+                  className="px-8 py-3 font-semibold rounded-md bg-card-surface border border-outline text-on-surface hover:bg-surface-container-high transition-colors flex items-center gap-2 disabled:opacity-50 text-sm"
+                >
+                  {isFetchingMore ? (
+                    <RefreshCcw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <span className="font-mono text-base leading-none">+</span>
+                  )}
+                  {isFetchingMore ? "Loading..." : "Load 20 More Vehicles"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

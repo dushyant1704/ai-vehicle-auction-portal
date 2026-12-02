@@ -18,6 +18,11 @@ const {
   maskVIN,
   maskName
 } = require("../utils/documentVerificationEngine");
+const {
+  scanDocumentWithGroqVision,
+  auditDocumentWithGroqLLM,
+  verifyDocumentComprehensive
+} = require("../services/groqDocumentService");
 
 const ALLOWED_DOCUMENT_TYPES = [
   "rcBook",
@@ -57,11 +62,52 @@ const normalizeDocType = (type) => {
   return map[t] || map[t.toUpperCase()] || t;
 };
 
+// ── POST /api/documents/scan ──────────────────────────────────────
+// Fast AI Vision document scanning: extracts fields & evaluates authenticity
+exports.scanDocument = async (req, res) => {
+  try {
+    const { vehicleId, documentType, imageBase64 } = req.body;
+    const file = req.file;
+
+    let vehicle = null;
+    if (vehicleId) {
+      vehicle = await Vehicle.findById(vehicleId);
+    }
+
+    let imgData = imageBase64;
+    if (!imgData && file?.buffer) {
+      const mime = file.mimetype || "image/jpeg";
+      imgData = `data:${mime};base64,${file.buffer.toString("base64")}`;
+    } else if (!imgData && file?.path) {
+      imgData = file.path;
+    }
+
+    if (!imgData) {
+      return res.status(400).json({ error: "No image file or imageBase64 provided for AI vision scan." });
+    }
+
+    const scanResult = await scanDocumentWithGroqVision({
+      imageBase64: imgData.startsWith("data:") ? imgData : null,
+      imageUrl: !imgData.startsWith("data:") ? imgData : null,
+      documentType: normalizeDocType(documentType),
+      vehicle: vehicle || {}
+    });
+
+    res.json({
+      success: true,
+      scan: scanResult
+    });
+  } catch (error) {
+    console.error("[Document] AI scan error:", error);
+    res.status(500).json({ error: "AI document scan failed", details: error.message });
+  }
+};
+
 // ── POST /api/documents/preflight ─────────────────────────────────
-// Live preflight validation before saving (instant UI feedback)
+// Live preflight validation with Groq AI auditing
 exports.preflightDocument = async (req, res) => {
   try {
-    const { vehicleId, documentType } = req.body;
+    const { vehicleId, documentType, imageBase64 } = req.body;
     const normalizedType = normalizeDocType(documentType);
     let vehicle = null;
     if (vehicleId) {
@@ -69,11 +115,12 @@ exports.preflightDocument = async (req, res) => {
     }
 
     const existingDocs = await Document.find({}).select("contentHash vehicleId");
-    const result = verifyVehicleDocument(
-      { ...req.body, documentType: normalizedType },
-      vehicle || {},
+    const result = await verifyDocumentComprehensive({
+      imageBase64,
+      docPayload: { ...req.body, documentType: normalizedType },
+      vehicle: vehicle || {},
       existingDocs
-    );
+    });
 
     res.json({
       success: true,
@@ -161,15 +208,22 @@ exports.uploadDocument = async (req, res) => {
       contentHash = calculateContentHash(`${documentType}:${documentReference || chassisNumber}:${vehicleId}`);
     }
 
-    // 4. Run Automated Verification Engine
+    // 4. Run Automated Groq AI & Heuristic Verification Engine
     const existingDocs = await Document.find({}).select("contentHash vehicleId");
     const docPayload = {
       ...req.body,
       contentHash,
+      fileUrl,
       documentReference: documentReference || registrationNumber || chassisNumber
     };
 
-    const verificationResult = verifyVehicleDocument(docPayload, vehicle, existingDocs);
+    const verificationResult = await verifyDocumentComprehensive({
+      file,
+      imageBase64: req.body.imageBase64,
+      docPayload,
+      vehicle,
+      existingDocs
+    });
 
     // 5. Supersede older documents of the exact same type for this vehicle
     await Document.updateMany(
@@ -207,6 +261,7 @@ exports.uploadDocument = async (req, res) => {
         submittedAt: new Date(),
         notes: notes || "",
         autoVerdict: verificationResult.verdictMessage,
+        aiDetails: verificationResult.aiDetails,
         reviewedAt: initialStatus === "VERIFIED" ? new Date() : null,
         reviewerName: initialStatus === "VERIFIED" ? req.user.name || "Admin" : null
       }
@@ -222,6 +277,7 @@ exports.uploadDocument = async (req, res) => {
       documentId: doc._id,
       trustScore: doc.trustScore,
       autoRecommendation: doc.autoRecommendation,
+      aiDetails: verificationResult.aiDetails,
       uploadedAt: new Date(),
       fileName: actualFileName,
       fileUrl: doc.fileUrl,
@@ -352,14 +408,20 @@ exports.getVehicleDocuments = async (req, res) => {
       status: d.status,
       verified: d.status === "VERIFIED",
       trustScore: d.trustScore,
+      autoRecommendation: d.autoRecommendation,
+      aiProvider: d.reviewDetails?.aiDetails?.aiProvider || "Groq AI Engine",
+      tamperRisk: d.reviewDetails?.aiDetails?.tamperRisk || "LOW",
+      visualObservations: d.reviewDetails?.aiDetails?.visualObservations || null,
+      aiAuditSummary: d.reviewDetails?.aiDetails?.aiAuditSummary || null,
+      consistencyChecks: d.consistencyChecks || [],
       maskedReference:
         d.extractedFields?.maskedPlate ||
         d.extractedFields?.maskedVIN ||
         d.extractedFields?.maskedOwner ||
         "Verified Institutional Record",
       verifiedAt: d.reviewDetails?.reviewedAt || null,
-      summaryChecks: (d.consistencyChecks || [])
-        .filter((c) => c.passed)
+      summaryChecks: (Array.isArray(d.consistencyChecks) ? d.consistencyChecks : [])
+        .filter((c) => c && c.passed)
         .map((c) => c.name)
     }));
 

@@ -40,22 +40,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       root.style.setProperty("--bg-card", "#ffffff");
       root.style.setProperty("--bg-card-hover", "#f8fafc");
       root.style.setProperty("--border-color", "#e2e8f0");
+      root.style.setProperty("--border-strong", "#cbd5e1");
       root.style.setProperty("--text-primary", "#0f172a");
       root.style.setProperty("--text-secondary", "#475569");
-      root.style.setProperty("--text-muted", "#94a3b8");
+      root.style.setProperty("--text-muted", "#64748b");
       root.style.setProperty("--sidebar-bg", "#ffffff");
-      root.style.setProperty("--header-bg", "rgba(255,255,255,0.85)");
+      root.style.setProperty("--header-bg", "rgba(255,255,255,0.88)");
     } else {
-      root.style.setProperty("--bg-primary", "#020617");
-      root.style.setProperty("--bg-secondary", "#0f172a");
-      root.style.setProperty("--bg-card", "#1e293b");
-      root.style.setProperty("--bg-card-hover", "#253347");
-      root.style.setProperty("--border-color", "#1e293b");
-      root.style.setProperty("--text-primary", "#f8fafc");
-      root.style.setProperty("--text-secondary", "#94a3b8");
-      root.style.setProperty("--text-muted", "#475569");
-      root.style.setProperty("--sidebar-bg", "#0f172a");
-      root.style.setProperty("--header-bg", "rgba(15,23,42,0.85)");
+      root.style.setProperty("--bg-primary", "#030712");
+      root.style.setProperty("--bg-secondary", "#0B1120");
+      root.style.setProperty("--bg-card", "#111827");
+      root.style.setProperty("--bg-card-hover", "#1E293B");
+      root.style.setProperty("--border-color", "#1F2937");
+      root.style.setProperty("--border-strong", "#334155");
+      root.style.setProperty("--text-primary", "#F9FAFB");
+      root.style.setProperty("--text-secondary", "#94A3B8");
+      root.style.setProperty("--text-muted", "#64748B");
+      root.style.setProperty("--sidebar-bg", "#0B1120");
+      root.style.setProperty("--header-bg", "rgba(11,17,32,0.85)");
     }
   }, [theme]);
 

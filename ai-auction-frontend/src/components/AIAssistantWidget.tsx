@@ -23,7 +23,6 @@ import {
   Copy,
   Check,
   ChevronRight,
-  Sliders,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
@@ -592,65 +591,59 @@ export default function AIAssistantWidget() {
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-full shadow-2xl text-white font-medium transition-all duration-300 hover:scale-105 active:scale-95 group bg-gradient-to-r ${roleConfig.color}`}
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-full shadow-2xl text-on-primary font-semibold transition-all duration-state-change hover:scale-105 active:scale-95 bg-gradient-to-r from-primary to-secondary border border-electric-indigo/40"
           style={{
-            boxShadow: "0 10px 30px -5px rgba(99, 102, 241, 0.45)",
+            boxShadow: "0 10px 30px -5px rgba(99, 102, 241, 0.5)",
           }}
-          aria-label="Open AI Assistant"
+          aria-label="Open AI Copilot"
         >
           <div className="relative">
-            <Sparkles className="w-5 h-5 animate-pulse text-amber-200" />
-            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-slate-900 animate-ping" />
+            <Sparkles className="w-4 h-4 text-cyan" />
+            <span className="absolute -top-1 -right-1 w-2 h-2 bg-emerald rounded-full animate-ping" />
           </div>
           <div className="flex flex-col text-left">
-            <span className="text-xs font-bold leading-none tracking-wide text-white flex items-center gap-1">
-              <span>{roleConfig.icon}</span> {roleConfig.badge}
+            <span className="text-xs font-bold leading-none tracking-wide text-on-primary">
+              AI Auction Copilot
             </span>
-            <span className="text-[10px] text-white/80 font-normal leading-tight mt-0.5">
-              Live Role RAG
+            <span className="font-mono text-[10px] text-on-primary-container leading-tight mt-0.5">
+              {roleConfig.label} Mode
             </span>
           </div>
         </button>
       )}
 
-      {/* ── Slide-over / Modal Assistant Container ─────────────────── */}
+      {/* ── Slide-over / Glass Drawer Assistant Container ─────────────────── */}
       {isOpen && (
-        <div
-          className={`fixed z-50 transition-all duration-300 flex flex-col shadow-2xl overflow-hidden rounded-2xl border backdrop-blur-xl ${
+        <aside
+          className={`fixed z-50 transition-all duration-200 flex flex-col shadow-2xl overflow-hidden rounded-2xl border backdrop-blur-md ${
             isExpanded
               ? "inset-4 sm:inset-8"
-              : "bottom-4 right-4 w-full sm:w-[480px] h-[670px] max-h-[92vh]"
+              : "bottom-6 right-6 w-[calc(100vw-2rem)] sm:w-[380px] h-[520px] max-h-[85vh]"
           } ${
             isDark
-              ? "bg-slate-950/95 border-slate-800 text-slate-100 shadow-indigo-950/40"
-              : "bg-white/95 border-slate-200 text-slate-800 shadow-slate-400/30"
+              ? "bg-elevated-surface/95 border-electric-indigo/40 text-on-surface"
+              : "bg-white/95 border-slate-200 text-slate-800"
           }`}
           style={{
             boxShadow: isDark
-              ? "0 25px 60px -15px rgba(0, 0, 0, 0.8), 0 0 40px rgba(99, 102, 241, 0.25)"
-              : "0 25px 60px -15px rgba(0, 0, 0, 0.25), 0 0 40px rgba(99, 102, 241, 0.15)",
+              ? "0 25px 60px -15px rgba(0, 0, 0, 0.85), 0 0 40px rgba(99, 102, 241, 0.2)"
+              : "0 25px 60px -15px rgba(0, 0, 0, 0.25)",
           }}
         >
           {/* ── Header ─────────────────────────────────────────────── */}
           <div
             className={`flex items-center justify-between px-4 py-3 border-b select-none ${
-              isDark ? "bg-slate-900/90 border-slate-800" : "bg-slate-50 border-slate-200"
+              isDark ? "bg-card-surface/90 border-outline-variant" : "bg-slate-50 border-slate-200"
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-white bg-gradient-to-tr ${roleConfig.color} shadow-md flex-shrink-0 text-lg`}
-              >
-                {roleConfig.icon}
-              </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-4 h-4 text-cyan shrink-0" />
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h3 className="text-sm font-bold tracking-tight text-white truncate">
-                    {roleConfig.badge}
-                  </h3>
-                </div>
-                <p className="text-[10.5px] text-slate-400 leading-none mt-0.5 truncate">
-                  Grounded in live database & vector retrieval
+                <h3 className="text-sm font-bold tracking-tight text-on-surface truncate">
+                  AI Auction Copilot
+                </h3>
+                <p className="font-mono text-[10px] text-on-surface-variant leading-none mt-0.5 truncate">
+                  {roleConfig.badge}
                 </p>
               </div>
             </div>
@@ -658,8 +651,8 @@ export default function AIAssistantWidget() {
             <div className="flex items-center gap-1 flex-shrink-0">
               <button
                 onClick={() => setShowHistory(!showHistory)}
-                className={`p-1.5 rounded-lg text-slate-400 hover:text-white transition-colors ${
-                  showHistory ? "bg-slate-800 text-indigo-400" : "hover:bg-slate-800/60"
+                className={`p-1.5 rounded-md text-on-surface-variant hover:text-on-surface transition-colors ${
+                  showHistory ? "bg-surface-container-high text-electric-indigo" : "hover:bg-surface-container-high/50"
                 }`}
                 title="Conversation History"
               >
@@ -668,7 +661,7 @@ export default function AIAssistantWidget() {
 
               <button
                 onClick={startNewConversation}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors"
+                className="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/50 transition-colors"
                 title="New Conversation"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -676,7 +669,7 @@ export default function AIAssistantWidget() {
 
               <button
                 onClick={() => setIsExpanded(!isExpanded)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors hidden sm:block"
+                className="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/50 transition-colors hidden sm:block"
                 title={isExpanded ? "Collapse" : "Expand"}
               >
                 {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -684,7 +677,7 @@ export default function AIAssistantWidget() {
 
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800/60 transition-colors ml-1"
+                className="p-1.5 rounded-md text-on-surface-variant hover:text-rose hover:bg-surface-container-high/50 transition-colors ml-0.5"
                 title="Close"
               >
                 <X className="w-4 h-4" />
@@ -693,44 +686,37 @@ export default function AIAssistantWidget() {
           </div>
 
           {/* ── Role Persona Switcher Bar ────────────────────────────── */}
-          <div className="px-3.5 py-2 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-1.5 text-slate-400 font-medium">
-              <Sliders className="w-3.5 h-3.5 text-indigo-400" />
-              <span className="hidden sm:inline">Role Persona:</span>
-            </div>
-
-            <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <div className="px-3.5 py-2 bg-card-surface/80 border-b border-outline-variant">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-md bg-obsidian border border-outline-variant">
               <button
                 onClick={() => setActivePersona("buyer")}
-                className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all flex items-center gap-1 ${
+                className={`py-1 rounded text-[11px] font-semibold transition-all ${
                   activePersona === "buyer"
-                    ? "bg-emerald-500 text-white shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface-variant hover:text-on-surface"
                 }`}
               >
-                <span>🎯</span> Bidder
+                Buyer Mode
               </button>
-
               <button
                 onClick={() => setActivePersona("bank")}
-                className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all flex items-center gap-1 ${
+                className={`py-1 rounded text-[11px] font-semibold transition-all ${
                   activePersona === "bank"
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface-variant hover:text-on-surface"
                 }`}
               >
-                <span>🏛️</span> Bank/Seller
+                Bank / Seller
               </button>
-
               <button
                 onClick={() => setActivePersona("admin")}
-                className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold transition-all flex items-center gap-1 ${
+                className={`py-1 rounded text-[11px] font-semibold transition-all ${
                   activePersona === "admin"
-                    ? "bg-purple-600 text-white shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface-variant hover:text-on-surface"
                 }`}
               >
-                <span>🛡️</span> Admin
+                Admin
               </button>
             </div>
           </div>
@@ -1039,7 +1025,7 @@ export default function AIAssistantWidget() {
               </span>
             </div>
           </div>
-        </div>
+        </aside>
       )}
 
       {/* ── Interactive Source Inspection Modal ────────────────────── */}

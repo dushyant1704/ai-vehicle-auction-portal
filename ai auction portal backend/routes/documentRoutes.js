@@ -14,6 +14,15 @@ const optionalAuth = (req, res, next) => {
   next();
 };
 
+// POST /api/documents/scan — Instant AI Vision document scanning & field extraction
+router.post(
+  "/scan",
+  verifyToken,
+  authorizeRoles("seller", "bank", "admin"),
+  upload.single("file"),
+  documentController.scanDocument
+);
+
 // POST /api/documents/upload — Upload/register vehicle compliance document (seller, bank, admin)
 router.post(
   "/upload",

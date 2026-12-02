@@ -615,41 +615,43 @@ export default function ImageUploadSection({
       )}
 
       {/* ── Header with Mode Toggle ── */}
-      <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center justify-between">
+      <div className="bg-card-surface border border-outline-variant rounded-2xl p-6 space-y-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Upload className="w-5 h-5 text-indigo-400" />
-            <h3 className="text-lg font-bold text-white">Vehicle Images</h3>
-            <span className="text-xs bg-indigo-500/20 text-indigo-300 px-2 py-1 rounded-full">
+            <Upload className="w-5 h-5 text-electric-indigo" />
+            <h3 className="text-lg font-bold text-on-surface">YOLOv8 5-Angle Uploader</h3>
+            <span className="font-mono text-xs bg-electric-indigo/15 text-on-primary-container border border-electric-indigo/30 px-2.5 py-0.5 rounded-full">
               {getImageCount()}/5 Uploaded
             </span>
           </div>
 
           {/* Mode Toggle */}
-          <div className="flex gap-2">
+          <div className="inline-flex p-1 rounded-full bg-elevated-surface border border-outline-variant">
             <button
-              onClick={() => switchMode('quick')}
-              disabled={validating || detecting}
-              className={`px-4 py-2 rounded-lg font-medium text-sm transition-all flex items-center gap-2 ${
-                uploadMode === 'quick'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-              }`}
-            >
-              <Zap className="w-4 h-4" />
-              Quick Upload
-            </button>
-            <button
+              type="button"
               onClick={() => switchMode('guided')}
               disabled={validating || detecting}
-              className={`px-4 py-2 rounded-lg font-medium text-sm transition-all flex items-center gap-2 ${
+              className={`px-3.5 py-1.5 rounded-full font-semibold text-xs transition-all flex items-center gap-1.5 ${
                 uploadMode === 'guided'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+                  ? 'bg-primary text-on-primary'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
             >
-              <Camera className="w-4 h-4" />
-              Guided Upload
+              <Camera className="w-3.5 h-3.5" />
+              Guided 5-Angle
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('quick')}
+              disabled={validating || detecting}
+              className={`px-3.5 py-1.5 rounded-full font-semibold text-xs transition-all flex items-center gap-1.5 ${
+                uploadMode === 'quick'
+                  ? 'bg-primary text-on-primary'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              Quick Bulk Upload
             </button>
           </div>
         </div>

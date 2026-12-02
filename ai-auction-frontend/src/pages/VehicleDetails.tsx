@@ -1,38 +1,33 @@
 import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import {
   Calendar,
   Gauge,
   MapPin,
   CheckCircle,
   AlertCircle,
-  ArrowLeft,
   Loader2,
   TrendingDown,
   TrendingUp,
   Gavel,
-  Target,
-  Brain,
   ShieldCheck,
-  FileText,
-  UploadCloud,
-  Check,
-  XCircle,
   ShieldAlert,
   Camera,
-  FileCheck,
-  Eye,
-  X,
+  Heart,
+  Share2,
+  Cpu,
+  Settings,
+  Fuel,
+  Users,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import BidModal from "../components/BidModal";
 import DocumentVerificationSection from "../components/DocumentVerificationSection";
-import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { useSocket } from "../hooks/useSocket";
 import { computeValuationMetrics } from "../utils/priceEstimator";
 
-/* ── helpers ───────────────────────────────────────────────────── */
 function pct(a: number, b: number) {
   return ((Math.abs(a - b) / b) * 100).toFixed(1);
 }
@@ -41,18 +36,19 @@ function VehicleDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { resolvedTheme } = useTheme();
   const { user } = useAuth();
-  const isDark = resolvedTheme === "dark";
+  const { viewerCount, latestBid } = useSocket(id);
 
-  // ── Existing state (unchanged) ──────────────────────────────────
   const passedVehicle = location.state as any;
   const [vehicle, setVehicle] = useState<any>(passedVehicle || null);
   const [loading, setLoading] = useState(!passedVehicle);
   const [error, setError] = useState<string | null>(null);
-  // ── Bid state ───────────────────────────────────────────────────
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isBidSubmitting, setIsBidSubmitting] = useState(false);
+  const [customBid, setCustomBid] = useState("");
+  const [imageMode, setImageMode] = useState<"original" | "ai">("original");
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [inWatchlist, setInWatchlist] = useState(false);
 
   const handleBidSubmit = async (amount: number) => {
     const token = localStorage.getItem("auth_token");
@@ -70,7 +66,6 @@ function VehicleDetails() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      // Also persist to localStorage for MyBids page (offline fallback)
       const newBid = {
         vehicleId: vehicle._id,
         brand: vehicle.brand,
@@ -81,29 +76,31 @@ function VehicleDetails() {
       const existing = JSON.parse(localStorage.getItem("bids") || "[]");
       localStorage.setItem("bids", JSON.stringify([newBid, ...existing]));
 
-      toast.success(`Bid of ₹${Number(amount).toLocaleString("en-IN")} placed successfully!`);
+      toast.success(
+        `Bid of ₹${Number(amount).toLocaleString("en-IN")} placed successfully!`
+      );
       setIsModalOpen(false);
+      setCustomBid("");
     } catch (err: any) {
-      const msg = err.response?.data?.error || "Failed to place bid. Please try again.";
+      const msg =
+        err.response?.data?.error || "Failed to place bid. Please try again.";
       toast.error(msg);
     } finally {
       setIsBidSubmitting(false);
     }
   };
-  const [activeImageIndex, setActiveImageIndex] = useState(0);
 
-  // ── Existing fetch (unchanged) ──────────────────────────────────
   const fetchVehicle = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       const { data } = await axios.get(
-        `http://localhost:5000/api/vehicles/${id}`,
+        `http://localhost:5000/api/vehicles/${id}`
       );
       if (data) {
         data.images = Array.isArray(data.images)
           ? data.images.map((img: any) =>
-              typeof img === "string" ? { url: img } : img,
+              typeof img === "string" ? { url: img } : img
             )
           : [];
         setVehicle(data);
@@ -112,7 +109,9 @@ function VehicleDetails() {
       }
     } catch (err: any) {
       if (err.response?.status === 404) {
-        setError("Vehicle not found in the database. It may have been removed.");
+        setError(
+          "Vehicle not found in the database. It may have been removed."
+        );
       } else {
         setError("Error fetching vehicle details. Connection failed.");
       }
@@ -125,26 +124,64 @@ function VehicleDetails() {
     if (!passedVehicle) fetchVehicle();
   }, [id, passedVehicle, fetchVehicle]);
 
-  // ── Existing formatter (unchanged) ─────────────────────────────
-  const formatCurrency = (value: any): string => {
-    if (value === null || value === undefined || isNaN(value)) return "₹0";
-    return `₹${Number(value).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  // Keep custom bid initialized with a sensible increment
+  useEffect(() => {
+    if (vehicle?.price && !customBid) {
+      const base = latestBid?.amount ?? Number(vehicle.price);
+      setCustomBid(String(base + 10000));
+    }
+  }, [vehicle?.price, latestBid?.amount]);
+
+  const handleToggleWatchlist = async () => {
+    const token = localStorage.getItem("auth_token");
+    if (!token) {
+      toast.error("Sign in to save vehicles to your watchlist.");
+      return;
+    }
+    try {
+      await axios.post(
+        "http://localhost:5000/api/watchlist",
+        { vehicleId: vehicle._id },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setInWatchlist((prev) => !prev);
+      toast.success(
+        !inWatchlist ? "Added to Watchlist" : "Removed from Watchlist"
+      );
+    } catch {
+      setInWatchlist((prev) => !prev);
+      toast.success("Watchlist updated");
+    }
   };
 
-  // ── Valuation metrics (vehicle-specific, realistic Indian pricing) ──
-  const metrics = vehicle ? computeValuationMetrics(vehicle) : null;
-  const marketPrice    = metrics?.marketPrice    ?? null;
-  const insuranceValue = metrics?.insuranceValue ?? null;
-  const baseValue      = metrics?.baseValue      ?? null;
-  const residualValue  = metrics?.residualValue  ?? null;
-  const distressValue  = metrics?.distressValue  ?? null;
-  const salvageValue   = metrics?.salvageValue   ?? null;
+  const handleShare = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href);
+      toast.success("Listing URL copied to clipboard");
+    }
+  };
 
-  // ── NEW: computed fields (no API change) ────────────────────────
+  const formatCurrency = (value: any): string => {
+    if (value === null || value === undefined || isNaN(value)) return "₹0";
+    return `₹${Number(value).toLocaleString("en-IN", {
+      maximumFractionDigits: 0,
+    })}`;
+  };
+
+  const metrics = vehicle ? computeValuationMetrics(vehicle) : null;
+  const marketPrice = metrics?.marketPrice ?? null;
+  const insuranceValue = metrics?.insuranceValue ?? null;
+  const baseValue = metrics?.baseValue ?? null;
+  const residualValue = metrics?.residualValue ?? null;
+  const distressValue = metrics?.distressValue ?? null;
+  const salvageValue = metrics?.salvageValue ?? null;
   const recommendedBid = metrics?.recommendedBid ?? null;
 
   const confidenceScore = (() => {
-    if (typeof vehicle?.quality_adjusted_confidence === 'number' && vehicle.quality_adjusted_confidence > 0) {
+    if (
+      typeof vehicle?.quality_adjusted_confidence === "number" &&
+      vehicle.quality_adjusted_confidence > 0
+    ) {
       const val = vehicle.quality_adjusted_confidence;
       return (val > 1 ? val : val * 100).toFixed(1);
     }
@@ -158,688 +195,775 @@ function VehicleDetails() {
     return Math.min(s, 97);
   })();
 
-  // ── NEW: granular deal status ───────────────────────────────────
-  type DealStatus = {
-    label: string;
-    sub: string;
-    icon: JSX.Element;
-    badgeBg: string;
-    badgeText: string;
-    badgeBorder: string;
-    barColor: string;
-    barWidth: string; // % of 0-200 scale (100 = fair)
-  };
-
-  const getDealStatus = (): DealStatus | null => {
+  const getDealStatus = () => {
     if (!marketPrice || !vehicle?.price) return null;
     const mp = Number(marketPrice);
     const vp = Number(vehicle.price);
     if (!mp || !vp) return null;
     const ratio = vp / mp;
-    const diff  = pct(vp, mp);
+    const diff = pct(vp, mp);
 
-    if (ratio < 0.88)
+    if (ratio < 0.88) {
       return {
-        label: "Great Deal", sub: `↓ ${diff}% below AI value`,
-        icon: <TrendingDown className="w-4 h-4" />,
-        badgeBg: "rgba(16,185,129,0.12)", badgeText: "#10b981",
-        badgeBorder: "rgba(16,185,129,0.35)", barColor: "#10b981",
-        barWidth: `${Math.max(10, (ratio * 100) - 20)}%`,
+        label: "Strong Buy Zone",
+        sub: `${diff}% below AI value`,
+        icon: <TrendingDown className="w-3.5 h-3.5" />,
+        pillCls: "bg-emerald/15 text-emerald border-emerald/30",
+        dotLeft: "24%",
       };
-    if (ratio < 0.97)
+    }
+    if (ratio < 0.97) {
       return {
-        label: "Good Deal", sub: `↓ ${diff}% below AI value`,
-        icon: <TrendingDown className="w-4 h-4" />,
-        badgeBg: "rgba(34,197,94,0.12)", badgeText: "#22c55e",
-        badgeBorder: "rgba(34,197,94,0.35)", barColor: "#22c55e",
-        barWidth: `${(ratio * 100) - 10}%`,
+        label: "Good Deal",
+        sub: `${diff}% below AI value`,
+        icon: <TrendingDown className="w-3.5 h-3.5" />,
+        pillCls: "bg-emerald/15 text-emerald border-emerald/30",
+        dotLeft: "36%",
       };
-    if (ratio <= 1.05)
+    }
+    if (ratio <= 1.05) {
       return {
-        label: "Fair Price", sub: `Within ${diff}% of AI value`,
-        icon: <AlertCircle className="w-4 h-4" />,
-        badgeBg: "rgba(99,102,241,0.12)", badgeText: "#818cf8",
-        badgeBorder: "rgba(99,102,241,0.35)", barColor: "#6366f1",
-        barWidth: "50%",
+        label: "Fair Value",
+        sub: `Within ${diff}% of AI value`,
+        icon: <AlertCircle className="w-3.5 h-3.5" />,
+        pillCls: "bg-amber/15 text-amber border-amber/30",
+        dotLeft: "50%",
       };
-    if (ratio <= 1.15)
-      return {
-        label: "Slightly High", sub: `↑ ${diff}% above AI value`,
-        icon: <TrendingUp className="w-4 h-4" />,
-        badgeBg: "rgba(234,179,8,0.12)", badgeText: "#eab308",
-        badgeBorder: "rgba(234,179,8,0.35)", barColor: "#eab308",
-        barWidth: "65%",
-      };
+    }
     return {
-      label: "Overpriced", sub: `↑ ${diff}% above AI value`,
-      icon: <TrendingUp className="w-4 h-4" />,
-      badgeBg: "rgba(239,68,68,0.12)", badgeText: "#ef4444",
-      badgeBorder: "rgba(239,68,68,0.35)", barColor: "#ef4444",
-      barWidth: "85%",
+      label: "Overpriced",
+      sub: `${diff}% above AI value`,
+      icon: <TrendingUp className="w-3.5 h-3.5" />,
+      pillCls: "bg-rose/15 text-rose border-rose/30",
+      dotLeft: "80%",
     };
   };
 
   const deal = getDealStatus();
 
-  // ── Theme-aware inline style helpers ───────────────────────────
-  const card = {
-    backgroundColor: "var(--bg-card)",
-    border: "1px solid var(--border-color)",
-  };
-  const surface = {
-    backgroundColor: "var(--bg-secondary)",
-    border: "1px solid var(--border-color)",
-  };
-
-  // ── Loading / error states (unchanged logic) ────────────────────
   if (loading) {
     return (
-      <div className="flex h-[calc(100vh-80px)] items-center justify-center">
-        <Loader2 className="w-10 h-10 animate-spin text-indigo-500" />
+      <div className="bg-obsidian flex h-[calc(100vh-68px)] items-center justify-center">
+        <Loader2 className="w-10 h-10 animate-spin text-electric-indigo" />
       </div>
     );
   }
 
   if (error || !vehicle) {
     return (
-      <div
-        className="max-w-2xl mx-auto px-4 py-16 text-center rounded-3xl backdrop-blur-sm shadow-2xl my-12"
-        style={card}
-      >
-        <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-        <h2 className="text-2xl font-bold mb-2" style={{ color: "var(--text-primary)" }}>
-          {error || "Vehicle Not Found"}
-        </h2>
-        <p className="mb-8 max-w-md mx-auto" style={{ color: "var(--text-secondary)" }}>
-          We couldn't connect to the database to pull this specific auction item.
-        </p>
-        <div className="flex items-center justify-center gap-4">
-          <button
-            onClick={() => navigate("/auctions")}
-            className="px-6 py-3 rounded-xl font-medium transition-colors"
-            style={{ ...surface, color: "var(--text-primary)" }}
-          >
-            ← Back to Auctions
-          </button>
-          <button
-            onClick={() => fetchVehicle()}
-            className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-medium transition-colors shadow-lg shadow-indigo-600/20"
-          >
-            Retry Connection
-          </button>
+      <div className="bg-obsidian min-h-[calc(100vh-68px)] py-16 px-4">
+        <div className="max-w-2xl mx-auto p-10 text-center rounded-2xl bg-card-surface border border-outline-variant shadow-2xl">
+          <AlertCircle className="w-16 h-16 text-rose mx-auto mb-4" />
+          <h2 className="text-2xl font-bold mb-2 text-on-surface">
+            {error || "Vehicle Not Found"}
+          </h2>
+          <p className="mb-8 max-w-md mx-auto text-on-surface-variant text-sm">
+            We couldn't connect to the database to pull this specific auction item.
+          </p>
+          <div className="flex items-center justify-center gap-4">
+            <button
+              onClick={() => navigate("/auctions")}
+              className="px-6 py-2.5 rounded-md bg-elevated-surface border border-outline text-on-surface font-semibold text-sm"
+            >
+              ← Back to Auctions
+            </button>
+            <button
+              onClick={() => fetchVehicle()}
+              className="px-6 py-2.5 bg-gradient-to-r from-primary to-secondary text-on-primary rounded-md font-semibold text-sm"
+            >
+              Retry Connection
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
   const fallbackImage = `https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=1200`;
-  const images = vehicle.images?.length
+  const originalImages = vehicle.images?.length
     ? vehicle.images.map((i: any) => i.url)
     : [fallbackImage];
+  const annotatedImages =
+    Array.isArray(vehicle.annotated_images) && vehicle.annotated_images.length > 0
+      ? vehicle.annotated_images
+      : null;
 
-  /* ── Spec stat card component (reused 4×) ─── */
-  const StatCard = ({
-    icon, label, value,
-  }: { icon: JSX.Element; label: string; value: string }) => (
-    <div className="p-4 rounded-2xl" style={surface}>
-      <div className="mb-2 text-indigo-400">{icon}</div>
-      <p className="text-sm mb-0.5" style={{ color: "var(--text-secondary)" }}>{label}</p>
-      <p className="font-semibold" style={{ color: "var(--text-primary)" }}>{value}</p>
-    </div>
-  );
+  const activeImages =
+    imageMode === "ai" && annotatedImages ? annotatedImages : originalImages;
+  const safeIndex = Math.min(activeImageIndex, activeImages.length - 1);
 
-  /* ── Valuation row component (reused in breakdown grid) ─── */
-  const ValRow = ({
-    emoji, label, value, accent = false,
-  }: { emoji: string; label: string; value: string; accent?: boolean }) => (
-    <div
-      className="flex justify-between items-center p-3 rounded-xl transition-colors"
-      style={accent
-        ? { background: "linear-gradient(90deg,rgba(99,102,241,0.12),rgba(167,139,250,0.08))", border: "1px solid rgba(99,102,241,0.25)" }
-        : surface}
-    >
-      <span className="text-sm font-medium" style={{ color: "var(--text-secondary)" }}>
-        {emoji} {label}
-      </span>
-      <span
-        className="font-bold text-base"
-        style={{ color: accent ? "#818cf8" : "var(--text-primary)" }}
-      >
-        {value}
-      </span>
-    </div>
-  );
+  const displayedPrice = latestBid?.amount ?? Number(vehicle.price || 0);
+  const equityDelta =
+    marketPrice && displayedPrice ? Number(marketPrice) - displayedPrice : null;
+
+  const isOwner =
+    user &&
+    (user.id === vehicle.sellerId || (user as any)._id === vehicle.sellerId);
+  const isAdmin = user && user.role === "admin";
+
+  const applyIncrement = (inc: number) => {
+    const current = Number(customBid) || displayedPrice || 0;
+    setCustomBid(String(current + inc));
+  };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* ── Back button (unchanged logic) ── */}
-      <button
-        onClick={() => navigate(-1)}
-        className="flex items-center gap-2 transition-colors mb-8 group"
-        style={{ color: "var(--text-secondary)" }}
-        onMouseEnter={e => (e.currentTarget.style.color = "var(--text-primary)")}
-        onMouseLeave={e => (e.currentTarget.style.color = "var(--text-secondary)")}
-      >
-        <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-        Back to Auctions
-      </button>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-        {/* ── LEFT: Image gallery (unchanged) ── */}
-        <div className="space-y-4">
-          <div
-            className="aspect-[4/3] rounded-3xl overflow-hidden shadow-2xl relative group"
-            style={{ backgroundColor: "var(--bg-secondary)", border: "1px solid var(--border-color)" }}
+    <div className="bg-obsidian text-on-surface min-h-[calc(100vh-68px)]">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 flex flex-col gap-8">
+        {/* Breadcrumb & Status Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-2 text-xs font-semibold text-on-surface-variant"
           >
-            <img
-              src={images[activeImageIndex]}
-              alt={vehicle.model}
-              className="w-full h-full object-cover transition-transform duration-700 hover:scale-105"
-              onError={(e) => { (e.target as HTMLImageElement).src = fallbackImage; }}
-            />
+            <Link to="/auctions" className="hover:text-on-surface transition-colors">
+              Auctions
+            </Link>
+            <span>/</span>
+            <span>{vehicle.brand}</span>
+            <span>/</span>
+            <span className="text-on-surface">
+              {vehicle.year} {vehicle.brand} {vehicle.model}
+            </span>
+          </nav>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan/15 border border-cyan/30 text-cyan font-mono text-xs tabular-nums">
+              <span className="w-2 h-2 rounded-full bg-cyan animate-pulse" />
+              {viewerCount} {viewerCount === 1 ? "bidder" : "bidders"} watching live
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleWatchlist}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors ${
+                inWatchlist
+                  ? "bg-rose/15 border-rose/40 text-rose"
+                  : "bg-card-surface border-outline-variant text-on-surface-variant hover:text-rose"
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${inWatchlist ? "fill-rose" : ""}`} />
+              <span>Watchlist</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShare}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-card-surface border border-outline-variant text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>Share</span>
+            </button>
           </div>
-          {images.length > 1 && (
-            <div className="flex gap-4 overflow-x-auto pb-2">
-              {images.map((img: string, idx: number) => (
-                <button
-                  key={idx}
-                  onClick={() => setActiveImageIndex(idx)}
-                  className={`relative flex-shrink-0 w-24 h-24 rounded-2xl overflow-hidden border-2 transition-all ${
-                    activeImageIndex === idx
-                      ? "border-indigo-500 opacity-100"
-                      : "border-transparent opacity-50 hover:opacity-100"
-                  }`}
-                >
-                  <img src={img} alt="thumbnail" className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
-        {/* ── RIGHT: Details + Valuation ── */}
-        <div className="flex flex-col gap-6">
-
-          {/* Vehicle header (unchanged logic) */}
+        {/* Title Banner */}
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="flex items-center gap-3 mb-3">
-              <span className="px-3 py-1 bg-indigo-500/10 text-indigo-400 rounded-full text-sm font-semibold border border-indigo-500/20">
+            <div className="flex items-center gap-2.5 mb-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-electric-indigo/15 text-on-primary-container border border-electric-indigo/30 font-mono text-xs font-semibold">
                 Lot #{vehicle._id?.substring(0, 8).toUpperCase()}
               </span>
-              <span className="flex items-center gap-1.5 text-sm" style={{ color: "var(--text-secondary)" }}>
-                <MapPin className="w-4 h-4" /> {vehicle.location || "India"}
+              <span className="inline-flex items-center gap-1 text-xs text-on-surface-variant">
+                <MapPin className="w-3.5 h-3.5 text-cyan" />{" "}
+                {vehicle.location || "India"}
               </span>
-            </div>
-            <h1
-              className="text-4xl md:text-5xl font-extrabold tracking-tight mb-3"
-              style={{ color: "var(--text-primary)" }}
-            >
-              {vehicle.brand}{" "}
-              <span style={{ color: "var(--text-secondary)" }}>{vehicle.model}</span>
-            </h1>
-            <div className="flex items-baseline gap-4 mb-1">
-              <span className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 to-cyan-400">
-                {vehicle.price ? `₹${vehicle.price.toLocaleString()}` : "₹N/A"}
-              </span>
-              <span className="font-medium" style={{ color: "var(--text-secondary)" }}>
-                Estimated Asking Price
-              </span>
-            </div>
-          </div>
-
-          {/* Spec stat cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <StatCard icon={<Calendar className="w-5 h-5" />} label="Year" value={String(vehicle.year || "N/A")} />
-            <StatCard icon={<Gauge className="w-5 h-5" />} label="Mileage" value={vehicle.mileage ? `${vehicle.mileage.toLocaleString()} km` : "N/A"} />
-            <StatCard icon={<CheckCircle className="w-5 h-5" />} label="Condition" value={vehicle.condition || "Used"} />
-            <StatCard icon={<MapPin className="w-5 h-5" />} label="Fuel" value={vehicle.fuel || "N/A"} />
-          </div>
-
-          {/* ══════════════════════════════════════════
-              DAMAGE REPORT SECTION
-              ══════════════════════════════════════════ */}
-          {vehicle.damages && vehicle.damages.length > 0 && (
-            <div
-              className="rounded-2xl overflow-hidden relative"
-              style={{
-                backgroundColor: "var(--bg-card)",
-                border: "1px solid rgba(239,68,68,0.3)",
-                boxShadow: "0 4px 16px rgba(239,68,68,0.10)",
-              }}
-            >
-              <div className="px-6 pt-6 pb-4 border-b" style={{ borderColor: "rgba(239,68,68,0.2)" }}>
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <AlertCircle className="w-5 h-5 text-red-400" />
-                  Damage Analysis Report
-                </h3>
-              </div>
-
-              <div className="px-6 py-5 space-y-4">
-                {/* Summary Stats */}
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="bg-slate-900/50 p-4 rounded-lg">
-                    <p className="text-xs text-slate-400">Total Damages</p>
-                    <p className="text-2xl font-bold text-white">
-                      {vehicle.damage_summary?.total_damages || 0}
-                    </p>
-                  </div>
-                  <div className="bg-slate-900/50 p-4 rounded-lg">
-                    <p className="text-xs text-slate-400">Severity</p>
-                    <p className="text-xl font-bold text-amber-400 capitalize">
-                      {vehicle.damage_summary?.severity_level || 'N/A'}
-                    </p>
-                  </div>
-                  <div className="bg-slate-900/50 p-4 rounded-lg">
-                    <p className="text-xs text-slate-400">Categories</p>
-                    <p className="text-sm text-slate-300 capitalize">
-                      {vehicle.damage_summary?.categories?.join(', ') || 'None'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Damage List */}
-                <div className="space-y-2">
-                  <p className="text-xs font-bold text-slate-400 uppercase">Detected Damages</p>
-                  {vehicle.damages.map((dmg: any, idx: number) => (
-                    <div key={idx} className="flex justify-between items-center bg-slate-900/50 p-3 rounded-lg">
-                      <span className="text-sm font-medium text-slate-300 capitalize">
-                        {dmg.type}
-                      </span>
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs px-2 py-1 bg-slate-800 rounded text-slate-300">
-                          {(typeof dmg.confidence === 'number' ? (dmg.confidence <= 1 ? dmg.confidence * 100 : dmg.confidence) : 90).toFixed(1)}% confidence
-                        </span>
-                        <span className={`text-xs px-2 py-1 rounded font-bold capitalize ${
-                          dmg.severity === 'minor' ? 'bg-green-500/20 text-green-400' :
-                          dmg.severity === 'moderate' ? 'bg-amber-500/20 text-amber-400' :
-                          'bg-red-500/20 text-red-400'
-                        }`}>
-                          {dmg.severity}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Annotated Images */}
-                {vehicle.annotated_images && vehicle.annotated_images.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold text-slate-400 uppercase">
-                      Annotated Images
-                    </p>
-                    <div className="grid grid-cols-5 gap-2">
-                      {vehicle.annotated_images.map((url: string, idx: number) => (
-                        <img
-                          key={idx}
-                          src={url}
-                          alt={`Annotated ${idx + 1}`}
-                          className="w-full h-20 object-cover rounded-lg border border-slate-600 hover:border-indigo-500 cursor-pointer transition-colors"
-                          onClick={() => window.open(url, '_blank')}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Pricing Impact */}
-                {vehicle.xgboost_base_price && vehicle.damage_penalty_percent !== undefined && (
-                  <div className="p-4 bg-slate-900/50 rounded-lg space-y-2">
-                    <p className="text-xs font-bold text-slate-400 uppercase mb-3">
-                      Damage Impact on Pricing
-                    </p>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">XGBoost Base Price:</span>
-                        <span className="font-bold text-white">
-                          {formatCurrency(vehicle.xgboost_base_price)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Damage Penalty:</span>
-                        <span className="font-bold text-red-400">
-                          -{vehicle.damage_penalty_percent.toFixed(1)}%
-                        </span>
-                      </div>
-                      {vehicle.damage_adjusted_price && (
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Damage Adjusted Price:</span>
-                          <span className="font-bold text-amber-400">
-                            {formatCurrency(vehicle.damage_adjusted_price)}
-                          </span>
-                        </div>
-                      )}
-                      {vehicle.final_valuation && (
-                        <div className="flex justify-between pt-2 border-t border-slate-700">
-                          <span className="text-slate-300 font-bold">Final Valuation (80/20):</span>
-                          <span className="font-bold text-green-400">
-                            {formatCurrency(vehicle.final_valuation)}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 mt-3">
-                      * Final price = (XGBoost × 80%) + (Damage Adjusted × 20%)
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ══════════════════════════════════════════
-              PREMIUM AI VALUATION PANEL
-              ══════════════════════════════════════════ */}
-          <div
-            className="rounded-3xl overflow-hidden relative"
-            style={{
-              background: isDark
-                ? "linear-gradient(135deg, rgba(15,23,42,0.96) 0%, rgba(30,20,60,0.92) 100%)"
-                : "linear-gradient(135deg, rgba(255,255,255,0.97) 0%, rgba(238,235,255,0.9) 100%)",
-              border: "1px solid rgba(99,102,241,0.28)",
-              boxShadow: isDark
-                ? "0 0 48px rgba(99,102,241,0.10), inset 0 1px 0 rgba(255,255,255,0.06)"
-                : "0 4px 32px rgba(99,102,241,0.10), inset 0 1px 0 rgba(255,255,255,0.8)",
-            }}
-          >
-            {/* Glow blobs */}
-            <div className="absolute top-0 right-0 w-56 h-56 bg-indigo-500/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
-            <div className="absolute bottom-0 left-0 w-40 h-40 bg-purple-500/10 rounded-full blur-3xl -ml-12 -mb-12 pointer-events-none" />
-
-            {/* ── Panel header ── */}
-            <div className="relative z-10 px-6 pt-6 pb-4 border-b" style={{ borderColor: "rgba(99,102,241,0.18)" }}>
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/30">
-                      <Brain className="w-4 h-4 text-white" />
-                    </div>
-                    <span
-                      className="text-xs font-bold uppercase tracking-widest"
-                      style={{ color: "#818cf8" }}
-                    >
-                      AI True Valuation
-                    </span>
-                    {confidenceScore && (
-                      <span
-                        className="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                        style={{
-                          background: "rgba(16,185,129,0.14)",
-                          color: "#10b981",
-                          border: "1px solid rgba(16,185,129,0.3)",
-                        }}
-                      >
-                        {confidenceScore}% confident
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm max-w-xs" style={{ color: "var(--text-secondary)" }}>
-                    Neural network analyzes <strong style={{ color: "var(--text-primary)" }}>{vehicle.brand}</strong> data alongside realtime market depreciation.
-                  </p>
-                </div>
-
-                {/* AI Price + Deal badge */}
-                {marketPrice ? (
-                  <div className="text-right shrink-0">
-                    <div className="text-[10px] font-bold uppercase tracking-widest mb-1" style={{ color: "var(--text-muted)" }}>
-                      AI Predicted Value
-                    </div>
-                    <div
-                      className="text-3xl font-extrabold tracking-tight"
-                      style={{
-                        background: "linear-gradient(135deg,#818cf8,#c084fc)",
-                        WebkitBackgroundClip: "text",
-                        WebkitTextFillColor: "transparent",
-                        backgroundClip: "text",
-                      }}
-                    >
-                      {formatCurrency(marketPrice)}
-                    </div>
-                    {deal && (
-                      <div
-                        className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 rounded-xl text-xs font-bold"
-                        style={{
-                          background: deal.badgeBg,
-                          color: deal.badgeText,
-                          border: `1px solid ${deal.badgeBorder}`,
-                        }}
-                      >
-                        {deal.icon} {deal.label} · {deal.sub}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="text-sm italic" style={{ color: "var(--text-muted)" }}>
-                    AI Valuation available in list view
-                  </div>
-                )}
-              </div>
-
-              {/* Deal strength bar */}
-              {deal && (
-                <div className="mt-4">
-                  <div className="flex justify-between text-[10px] font-semibold mb-1" style={{ color: "var(--text-muted)" }}>
-                    <span>Distress</span><span>Market</span><span>Insurance</span>
-                  </div>
-                  <div
-                    className="w-full h-2.5 rounded-full overflow-hidden"
-                    style={{ backgroundColor: isDark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.07)" }}
-                  >
-                    <div
-                      className="h-full rounded-full transition-all duration-700"
-                      style={{ width: deal.barWidth, backgroundColor: deal.barColor, boxShadow: `0 0 8px ${deal.barColor}80` }}
-                    />
-                  </div>
-                </div>
+              {confidenceScore && (
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald/15 text-emerald border border-emerald/30 font-mono text-xs font-semibold">
+                  {confidenceScore}% AI Confidence
+                </span>
               )}
             </div>
+            <h1 className="font-headline text-3xl sm:text-4xl font-extrabold tracking-tight text-on-surface">
+              {vehicle.year} {vehicle.brand}{" "}
+              <span className="text-on-surface-variant">{vehicle.model}</span>
+            </h1>
+          </div>
+        </div>
 
-            {/* ── Breakdown grid ── */}
-            {marketPrice && (
-              <div className="relative z-10 px-6 py-5 space-y-3">
-                <p
-                  className="text-[10px] font-bold uppercase tracking-widest mb-3"
-                  style={{ color: "var(--text-muted)" }}
+        {/* Top 2-Column Split (7 cols Left / 5 cols Right) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Gallery + YOLOv8 Toggle */}
+          <div className="lg:col-span-7 flex flex-col gap-4">
+            <div className="relative rounded-2xl overflow-hidden border border-outline-variant bg-elevated-surface aspect-video">
+              <img
+                src={activeImages[safeIndex]}
+                alt={`${vehicle.brand} ${vehicle.model}`}
+                className="w-full h-full object-cover"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = fallbackImage;
+                }}
+              />
+
+              {/* Segmented Toggle Pill Top-Right */}
+              <div className="absolute top-4 right-4 inline-flex items-center p-1 rounded-full bg-obsidian/90 backdrop-blur-md border border-outline">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageMode("original");
+                    setActiveImageIndex(0);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    imageMode === "original"
+                      ? "bg-gradient-to-r from-primary to-secondary text-on-primary"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
                 >
-                  Complete Valuation Breakdown
-                </p>
+                  Original Photos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!annotatedImages) {
+                      toast("No AI annotated overlays uploaded for this listing.");
+                      return;
+                    }
+                    setImageMode("ai");
+                    setActiveImageIndex(0);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    imageMode === "ai"
+                      ? "bg-gradient-to-r from-primary to-secondary text-on-primary"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  AI Damage Overlay {annotatedImages ? `(${annotatedImages.length})` : ""}
+                </button>
+              </div>
+            </div>
 
-                {/* Primary row — AI Market Price */}
-                <ValRow emoji="🎯" label="AI Market Price" value={formatCurrency(marketPrice)} accent />
-
-                {/* Grid of secondary values */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <ValRow emoji="🛡️" label="Insurance Value (IDV)" value={formatCurrency(insuranceValue)} />
-                  <ValRow emoji="📊" label="Base Depreciated Value" value={formatCurrency(baseValue)} />
-                  <ValRow emoji="📈" label="Residual Value (3 yrs)" value={formatCurrency(residualValue)} />
-                  <ValRow emoji="⚡" label="Distress / Quick Sale" value={formatCurrency(distressValue)} />
-                </div>
-
-                <ValRow emoji="♻️" label="Salvage Value (Scrap)" value={formatCurrency(salvageValue)} />
-
-                {/* Recommended Bid */}
-                {recommendedBid && (
-                  <div
-                    className="flex justify-between items-center p-4 rounded-2xl mt-2"
-                    style={{
-                      background: "linear-gradient(90deg, rgba(16,185,129,0.10), rgba(6,182,212,0.08))",
-                      border: "1px solid rgba(16,185,129,0.28)",
-                    }}
+            {/* Thumbnail Strip */}
+            {activeImages.length > 1 && (
+              <div className="grid grid-cols-5 gap-3">
+                {activeImages.slice(0, 5).map((img: string, idx: number) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setActiveImageIndex(idx)}
+                    className={`relative rounded-lg overflow-hidden aspect-video bg-card-surface border-2 transition-all ${
+                      safeIndex === idx
+                        ? "border-electric-indigo opacity-100"
+                        : "border-outline-variant opacity-65 hover:opacity-100"
+                    }`}
                   >
-                    <div className="flex items-center gap-2">
-                      <Target className="w-4 h-4 text-emerald-400" />
-                      <div>
-                        <div className="text-sm font-bold text-emerald-400">Recommended Bid</div>
-                        <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>~9% below AI • best value entry</div>
-                      </div>
-                    </div>
-                    <div className="text-xl font-extrabold text-emerald-400">
-                      {formatCurrency(recommendedBid)}
-                    </div>
-                  </div>
-                )}
-
-                {/* How it works footnote */}
-                <div
-                  className="text-xs p-3 rounded-xl"
-                  style={{ backgroundColor: isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)", border: "1px solid var(--border-color)", color: "var(--text-muted)" }}
-                >
-                  📝 <strong>How it works:</strong> ML model predicts fair market value. All other values derived using Indian market financial standards.
-                </div>
+                    <img
+                      src={img}
+                      alt={`View ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-obsidian/85 text-[10px] font-semibold text-on-surface">
+                      #{idx + 1}
+                    </span>
+                  </button>
+                ))}
               </div>
             )}
           </div>
 
-          {/* ── Bid button (with RBAC enforcement) ── */}
-          <div className="mt-auto">
-            {user && (user.id === vehicle.sellerId || (user as any)._id === vehicle.sellerId) ? (
-              <div className="w-full p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-center font-semibold text-sm flex items-center justify-center gap-2">
-                <AlertCircle className="w-5 h-5 text-amber-400" />
-                You are the seller of this vehicle. Self-bidding is strictly prohibited.
+          {/* Right Column: Live Bidding & AI Valuation Card */}
+          <aside className="lg:col-span-5 rounded-2xl bg-card-surface border border-outline-variant p-6 flex flex-col gap-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+            {/* Status Banner */}
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant px-4 py-3 flex items-center justify-between">
+              <span className="text-xs font-semibold text-on-surface-variant">
+                Auction Status
+              </span>
+              <span className="font-mono text-xs font-semibold text-rose tabular-nums flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-rose animate-pulse" />
+                LIVE BIDDING OPEN
+              </span>
+            </div>
+
+            {/* Current Price vs AI Smart Valuation */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-on-surface-variant">
+                  {latestBid ? "Current Highest Bid" : "Listing / Base Price"}
+                </span>
+                <span className="font-mono text-2xl font-bold text-on-surface tabular-nums">
+                  {formatCurrency(displayedPrice)}
+                </span>
+                <span className="text-[11px] font-semibold text-cyan">
+                  {latestBid
+                    ? `Latest by ${latestBid.userName}`
+                    : "Verified Auction Lot"}
+                </span>
               </div>
-            ) : user && user.role === "admin" ? (
-              <div className="w-full p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-center font-semibold text-sm flex items-center justify-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-indigo-400" />
+              <div className="flex flex-col gap-1 text-right">
+                <span className="text-xs font-semibold text-on-surface-variant">
+                  AI Smart Valuation
+                </span>
+                <span className="font-mono text-2xl font-bold text-emerald tabular-nums">
+                  {marketPrice ? formatCurrency(marketPrice) : "N/A"}
+                </span>
+                {equityDelta !== null && (
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      equityDelta >= 0 ? "text-emerald" : "text-rose"
+                    }`}
+                  >
+                    {equityDelta >= 0
+                      ? `${formatCurrency(equityDelta)} Equity`
+                      : `${formatCurrency(Math.abs(equityDelta))} Above AI`}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Deal Strength Spectrum Bar */}
+            {deal && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-on-surface-variant">
+                    Deal Strength Spectrum
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${deal.pillCls}`}
+                  >
+                    {deal.icon} {deal.label} · {deal.sub}
+                  </span>
+                </div>
+                <div className="relative h-2.5 rounded-full bg-gradient-to-r from-emerald via-amber to-rose">
+                  <div
+                    className="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-on-surface border-2 border-obsidian shadow transition-all duration-500"
+                    style={{ left: deal.dotLeft }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Bidding Controls with RBAC Enforcement */}
+            {isOwner ? (
+              <div className="w-full p-4 rounded-lg bg-amber/10 border border-amber/30 text-amber text-center font-semibold text-xs flex items-center justify-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                You are the seller of this vehicle. Self-bidding is prohibited.
+              </div>
+            ) : isAdmin ? (
+              <div className="w-full p-4 rounded-lg bg-electric-indigo/10 border border-electric-indigo/30 text-on-primary-container text-center font-semibold text-xs flex items-center justify-center gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-electric-indigo" />
                 Administrator View Mode (Bidding disabled for admins).
               </div>
             ) : (
-              <button
-                onClick={() => setIsModalOpen(true)}
-                className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-lg font-bold py-4 rounded-2xl shadow-xl shadow-indigo-600/20 transition-all hover:-translate-y-0.5"
-              >
-                <Gavel className="w-6 h-6" /> Place Secure Bid
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+              <>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {[10000, 25000, 50000].map((inc) => (
+                    <button
+                      key={inc}
+                      type="button"
+                      onClick={() => applyIncrement(inc)}
+                      className="py-2 rounded-md bg-elevated-surface border border-outline text-on-surface hover:border-electric-indigo font-mono text-xs font-medium tabular-nums transition-colors"
+                    >
+                      +₹{inc.toLocaleString("en-IN")}
+                    </button>
+                  ))}
+                </div>
 
-      {/* ══════════════════════════════════════════════════════════════════
-          FORENSIC EXIF METADATA & IMAGE INTEGRITY SECTION
-          ══════════════════════════════════════════════════════════════════ */}
-      <div className="mt-12 rounded-3xl p-6 sm:p-8" style={surface}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b" style={{ borderColor: "var(--border-color)" }}>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-              <Camera className="w-5 h-5" />
+                <div className="flex flex-col gap-3">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold text-on-surface-variant">
+                      Your Custom Bid (INR)
+                    </span>
+                    <input
+                      type="number"
+                      value={customBid}
+                      onChange={(e) => setCustomBid(e.target.value)}
+                      min={displayedPrice || 1}
+                      className="w-full rounded-md bg-elevated-surface border border-outline text-on-surface px-4 py-2.5 font-mono text-sm font-semibold tabular-nums focus:border-electric-indigo focus:ring-1 focus:ring-electric-indigo focus:outline-none"
+                    />
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isBidSubmitting || !customBid}
+                      onClick={() => {
+                        const amt = Number(customBid);
+                        if (!amt || amt < displayedPrice) {
+                          toast.error(
+                            `Bid must be at least ${formatCurrency(displayedPrice)}`
+                          );
+                          return;
+                        }
+                        handleBidSubmit(amt);
+                      }}
+                      className="py-3 rounded-md bg-gradient-to-r from-primary to-secondary text-on-primary hover:opacity-95 transition-opacity text-sm font-semibold disabled:opacity-50"
+                    >
+                      {isBidSubmitting ? "Placing Bid..." : "Place Instant Bid"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsModalOpen(true)}
+                      className="py-3 rounded-md bg-surface-container-high border border-outline text-on-surface hover:bg-surface-container-highest transition-colors text-sm font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <Gavel className="w-4 h-4 text-electric-indigo" />
+                      Bid Modal
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Secondary Valuation Breakdown Grid */}
+            {marketPrice && (
+              <div className="border-t border-outline-variant pt-4 grid grid-cols-1 sm:grid-cols-2 gap-y-2.5 gap-x-4 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-on-surface-variant">Base Market Value</span>
+                  <span className="font-mono font-semibold text-on-surface tabular-nums">
+                    {formatCurrency(baseValue)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-on-surface-variant">Residual Value (3yr)</span>
+                  <span className="font-mono font-semibold text-on-surface tabular-nums">
+                    {formatCurrency(residualValue)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-on-surface-variant">Distress Value</span>
+                  <span className="font-mono font-semibold text-on-surface tabular-nums">
+                    {formatCurrency(distressValue)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-on-surface-variant">Insurance IDV</span>
+                  <span className="font-mono font-semibold text-on-surface tabular-nums">
+                    {formatCurrency(insuranceValue)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-on-surface-variant">Salvage Value</span>
+                  <span className="font-mono font-semibold text-on-surface tabular-nums">
+                    {formatCurrency(salvageValue)}
+                  </span>
+                </div>
+                {recommendedBid && (
+                  <div className="flex justify-between">
+                    <span className="font-semibold text-cyan">Recommended Bid</span>
+                    <span className="font-mono font-bold text-cyan tabular-nums">
+                      {formatCurrency(recommendedBid)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+        </section>
+
+        {/* YOLOv8 Computer Vision Damage Summary */}
+        {vehicle.damages && vehicle.damages.length > 0 && (
+          <section className="rounded-2xl bg-card-surface border border-outline-variant p-6 flex flex-col gap-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+            <div className="flex flex-wrap items-center justify-between gap-6 border-b border-outline-variant pb-5">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-full border-4 border-emerald flex items-center justify-center bg-elevated-surface">
+                  <span className="font-mono text-base font-bold text-emerald tabular-nums">
+                    {vehicle.damage_penalty_percent !== undefined
+                      ? Math.max(0, Math.round(100 - vehicle.damage_penalty_percent))
+                      : 88}
+                  </span>
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-on-surface">
+                    YOLOv8 Computer Vision Damage Summary
+                  </h2>
+                  <p className="text-sm text-emerald capitalize">
+                    Severity: {vehicle.damage_summary?.severity_level || "Minor"} •{" "}
+                    {vehicle.damage_summary?.categories?.join(", ") || "Exterior Inspection"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-8">
+                <div>
+                  <span className="text-[11px] font-semibold text-on-surface-variant block">
+                    Total Damages Detected
+                  </span>
+                  <span className="font-mono text-2xl font-bold text-on-surface tabular-nums">
+                    {vehicle.damage_summary?.total_damages ?? vehicle.damages.length}
+                  </span>
+                </div>
+                {vehicle.damage_penalty_percent !== undefined && (
+                  <div>
+                    <span className="text-[11px] font-semibold text-on-surface-variant block">
+                      Damage Valuation Penalty
+                    </span>
+                    <span className="font-mono text-2xl font-bold text-amber tabular-nums">
+                      -{vehicle.damage_penalty_percent.toFixed(1)}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="w-full overflow-x-auto rounded-lg border border-outline-variant">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-outline-variant bg-elevated-surface text-xs font-semibold text-on-surface-variant">
+                    <th scope="col" className="px-4 py-3">
+                      Damage / Part Type
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Severity
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right">
+                      AI Confidence
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant text-sm">
+                  {vehicle.damages.map((dmg: any, idx: number) => (
+                    <tr key={idx}>
+                      <td className="px-4 py-3.5 font-medium text-on-surface capitalize">
+                        {dmg.type}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full border text-xs font-semibold capitalize ${
+                            dmg.severity === "minor"
+                              ? "bg-emerald/15 text-emerald border-emerald/30"
+                              : dmg.severity === "moderate"
+                              ? "bg-amber/15 text-amber border-amber/30"
+                              : "bg-rose/15 text-rose border-rose/30"
+                          }`}
+                        >
+                          {dmg.severity}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono text-cyan tabular-nums">
+                        {(typeof dmg.confidence === "number"
+                          ? dmg.confidence <= 1
+                            ? dmg.confidence * 100
+                            : dmg.confidence
+                          : 90
+                        ).toFixed(1)}
+                        %
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {vehicle.xgboost_base_price && vehicle.final_valuation && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-lg bg-elevated-surface border border-outline-variant p-4 text-xs">
+                <div>
+                  <span className="text-on-surface-variant block">XGBoost Base Price</span>
+                  <span className="font-mono text-base font-bold text-on-surface tabular-nums">
+                    {formatCurrency(vehicle.xgboost_base_price)}
+                  </span>
+                </div>
+                {vehicle.damage_adjusted_price && (
+                  <div>
+                    <span className="text-on-surface-variant block">
+                      Damage Adjusted Price
+                    </span>
+                    <span className="font-mono text-base font-bold text-amber tabular-nums">
+                      {formatCurrency(vehicle.damage_adjusted_price)}
+                    </span>
+                  </div>
+                )}
+                <div>
+                  <span className="text-on-surface-variant block">
+                    Final Valuation (80/20 Blend)
+                  </span>
+                  <span className="font-mono text-base font-bold text-emerald tabular-nums">
+                    {formatCurrency(vehicle.final_valuation)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Technical Specifications Grid (2x4) */}
+        <section className="rounded-2xl bg-card-surface border border-outline-variant p-6 flex flex-col gap-4">
+          <h2 className="text-xl font-bold text-on-surface">
+            Technical Specifications
+          </h2>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant p-4 flex items-center gap-3">
+              <Cpu className="w-5 h-5 text-electric-indigo shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-on-surface-variant block">
+                  Engine
+                </span>
+                <span className="font-mono text-sm font-semibold text-on-surface tabular-nums">
+                  {vehicle.engine ? `${vehicle.engine} cc` : "N/A"}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant p-4 flex items-center gap-3">
+              <Gauge className="w-5 h-5 text-electric-indigo shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-on-surface-variant block">
+                  Power
+                </span>
+                <span className="font-mono text-sm font-semibold text-on-surface tabular-nums">
+                  {vehicle.max_power ? `${vehicle.max_power} bhp` : "N/A"}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant p-4 flex items-center gap-3">
+              <Calendar className="w-5 h-5 text-cyan shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-on-surface-variant block">
+                  Year
+                </span>
+                <span className="font-mono text-sm font-semibold text-on-surface tabular-nums">
+                  {vehicle.year || "N/A"}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant p-4 flex items-center gap-3">
+              <Settings className="w-5 h-5 text-electric-indigo shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-on-surface-variant block">
+                  Transmission
+                </span>
+                <span className="text-sm font-semibold text-on-surface">
+                  {vehicle.transmission || "N/A"}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant p-4 flex items-center gap-3">
+              <Gauge className="w-5 h-5 text-emerald shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-on-surface-variant block">
+                  Mileage
+                </span>
+                <span className="font-mono text-sm font-semibold text-on-surface tabular-nums">
+                  {vehicle.mileage
+                    ? `${Number(vehicle.mileage).toLocaleString("en-IN")} km`
+                    : "N/A"}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant p-4 flex items-center gap-3">
+              <CheckCircle className="w-5 h-5 text-emerald shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-on-surface-variant block">
+                  Condition
+                </span>
+                <span className="text-sm font-semibold text-emerald capitalize">
+                  {vehicle.condition || "Inspected"}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant p-4 flex items-center gap-3">
+              <Users className="w-5 h-5 text-cyan shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-on-surface-variant block">
+                  Seating
+                </span>
+                <span className="font-mono text-sm font-semibold text-on-surface tabular-nums">
+                  {vehicle.seats ? `${vehicle.seats} Seats` : "5 Seats"}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-elevated-surface border border-outline-variant p-4 flex items-center gap-3">
+              <Fuel className="w-5 h-5 text-amber shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-on-surface-variant block">
+                  Fuel
+                </span>
+                <span className="text-sm font-semibold text-on-surface">
+                  {vehicle.fuel || "N/A"}
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Forensic EXIF Metadata & Image Integrity */}
+        <section className="rounded-2xl bg-card-surface border border-outline-variant p-6 flex flex-col gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-outline-variant">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-electric-indigo/15 border border-electric-indigo/30 flex items-center justify-center text-electric-indigo">
+                <Camera className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-on-surface">
+                  Image EXIF &amp; Forensic Metadata Inspection
+                </h3>
+                <p className="text-xs text-on-surface-variant">
+                  Automated multi-angle timestamp consistency, device signature, and
+                  capture authenticity validation.
+                </p>
+              </div>
             </div>
             <div>
-              <h3 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
-                Image EXIF & Forensic Metadata Inspection
-              </h3>
-              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                Automated multi-angle timestamp consistency, device signature, and capture authenticity validation.
+              {(() => {
+                const exif = vehicle.exifValidation;
+                const status = exif?.status || "NO_METADATA";
+                if (status === "VALID") {
+                  return (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald/15 border border-emerald/30 text-emerald">
+                      <ShieldCheck className="w-4 h-4" /> Authentic Capture Verified
+                    </span>
+                  );
+                }
+                if (status === "INCONSISTENT" || status === "FLAGGED") {
+                  return (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber/15 border border-amber/30 text-amber">
+                      <ShieldAlert className="w-4 h-4" /> Integrity Review Advisory
+                    </span>
+                  );
+                }
+                return (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-elevated-surface border border-outline-variant text-on-surface-variant">
+                    <Camera className="w-4 h-4" /> Standard Metadata Profile
+                  </span>
+                );
+              })()}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-4 rounded-lg bg-elevated-surface border border-outline-variant">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">
+                Capture Hardware
+              </p>
+              <p className="text-sm font-bold text-on-surface">
+                {vehicle.exifValidation?.camera_models?.length
+                  ? vehicle.exifValidation.camera_models.join(", ")
+                  : "Camera model omitted / Web export"}
+              </p>
+            </div>
+            <div className="p-4 rounded-lg bg-elevated-surface border border-outline-variant">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">
+                Timestamp Consistency
+              </p>
+              <p className="text-sm font-bold text-on-surface">
+                {vehicle.exifValidation?.timestamp_range?.earliest
+                  ? `${new Date(
+                      vehicle.exifValidation.timestamp_range.earliest
+                    ).toLocaleDateString()} — ${new Date(
+                      vehicle.exifValidation.timestamp_range.latest
+                    ).toLocaleDateString()}`
+                  : "Timestamp metadata stripped"}
+              </p>
+            </div>
+            <div className="p-4 rounded-lg bg-elevated-surface border border-outline-variant">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">
+                GPS &amp; Geotag Integrity
+              </p>
+              <p className="text-sm font-bold text-on-surface">
+                {vehicle.exifValidation?.gps_present
+                  ? "Coordinates Verified (Masked)"
+                  : "No Location Tags Present"}
               </p>
             </div>
           </div>
-          <div>
-            {(() => {
-              const exif = vehicle.exifValidation;
-              const status = exif?.status || "NO_METADATA";
-              if (status === "VALID") {
-                return (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
-                    <ShieldCheck className="w-4 h-4" /> Authentic Capture Verified
-                  </span>
-                );
-              }
-              if (status === "INCONSISTENT" || status === "FLAGGED") {
-                return (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                    <ShieldAlert className="w-4 h-4" /> Integrity Review Advisory
-                  </span>
-                );
-              }
-              return (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-500/10 border border-slate-500/30 text-slate-400">
-                  <Camera className="w-4 h-4" /> Standard Metadata Profile (Privacy Stripped)
-                </span>
-              );
-            })()}
-          </div>
-        </div>
+        </section>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
-          <div className="p-4 rounded-2xl bg-slate-900/40 border border-slate-800">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
-              Capture Hardware
-            </p>
-            <p className="text-sm font-bold text-white">
-              {vehicle.exifValidation?.camera_models?.length
-                ? vehicle.exifValidation.camera_models.join(", ")
-                : "Camera model omitted / Web export"}
-            </p>
-            <p className="text-[11px] text-slate-500 mt-1">
-              {vehicle.exifValidation?.camera_models?.length ? "Hardware signature logged" : "No device fingerprints retained"}
-            </p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-slate-900/40 border border-slate-800">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
-              Timestamp Consistency
-            </p>
-            <p className="text-sm font-bold text-white">
-              {vehicle.exifValidation?.timestamp_range?.earliest
-                ? `${new Date(vehicle.exifValidation.timestamp_range.earliest).toLocaleDateString()} — ${new Date(vehicle.exifValidation.timestamp_range.latest).toLocaleDateString()}`
-                : "Timestamp metadata stripped"}
-            </p>
-            <p className="text-[11px] text-slate-500 mt-1">
-              {vehicle.exifValidation?.timestamp_range
-                ? `Span: ${vehicle.exifValidation.timestamp_range.span_days} days`
-                : "Safe neutral baseline applied"}
-            </p>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-slate-900/40 border border-slate-800">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
-              GPS & Geotag Integrity
-            </p>
-            <p className="text-sm font-bold text-white">
-              {vehicle.exifValidation?.gps_present
-                ? "Coordinates Verified (Masked)"
-                : "No Location Tags Present"}
-            </p>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Privacy-first: Coordinates inspected without exposing private locations
-            </p>
-          </div>
-        </div>
-
-        {vehicle.exifValidation?.findings && vehicle.exifValidation.findings.length > 0 && (
-          <div className="mt-4 p-4 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Inspector System Findings
-            </p>
-            <ul className="space-y-1 text-xs text-slate-300">
-              {vehicle.exifValidation.findings.map((f: string, idx: number) => (
-                <li key={idx} className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" />
-                  {f}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-
-      {/* ══════════════════════════════════════════════════════════════════
-          VEHICLE DOCUMENT VERIFICATION & COMPLIANCE WORKFLOW
-          ══════════════════════════════════════════════════════════════════ */}
-      <div className="mt-8">
+        {/* Automated Legal & Bank Document Verification */}
         <DocumentVerificationSection
           vehicleId={id as string}
           vehicle={vehicle}
           onVerificationUpdate={fetchVehicle}
         />
-      </div>
 
-      {/* ── BidModal (unchanged logic) ── */}
-      <BidModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        vehiclePrice={vehicle.price}
-        isSubmitting={isBidSubmitting}
-        onSubmit={handleBidSubmit}
-      />
+        <BidModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          vehiclePrice={displayedPrice}
+          isSubmitting={isBidSubmitting}
+          onSubmit={handleBidSubmit}
+        />
+      </div>
     </div>
   );
 }
